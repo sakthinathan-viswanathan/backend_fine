@@ -29,8 +29,13 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 app = Flask(__name__)
 CORS(app)
 
-
+# Model configuration with fallback options
 MODEL_NAME = os.environ.get("SUMMARY_MODEL", "sshleifer/distilbart-cnn-12-6")
+# Alternative faster models if the primary one fails
+FALLBACK_MODELS = [
+    "sshleifer/distilbart-cnn-6-6",  # Faster, slightly lower quality
+    "facebook/bart-large-cnn",       # Higher quality, slower
+]
 MAX_INPUT_WORDS = int(os.environ.get("MAX_INPUT_WORDS", 512))
 PORT = int(os.environ.get("PORT", 10000))
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
@@ -41,43 +46,56 @@ HISTORY_PAGE_SIZE = int(os.environ.get("HISTORY_PAGE_SIZE", 50))
 
 _summarizer = None
 _model_lock = threading.Lock()
-
+_current_model_name = None
 
 def get_summarizer():
-    """Load the summarization model only once."""
-    global _summarizer
+    """Load the summarization model only once with fallback options."""
+    global _summarizer, _current_model_name
 
     if _summarizer is None:
         with _model_lock:
             if _summarizer is None:
                 import torch
                 from transformers import pipeline
-
+                
                 device = 0 if torch.cuda.is_available() else -1
-
-                _summarizer = pipeline(
-                    task="summarization",
-                    model=MODEL_NAME,
-                    framework="pt",
-                    device=device,
-                )
+                
+                # Try primary model first
+                models_to_try = [MODEL_NAME] + FALLBACK_MODELS
+                
+                for model_name in models_to_try:
+                    try:
+                        print(f"🔄 Attempting to load model: {model_name}")
+                        _summarizer = pipeline(
+                            task="summarization",
+                            model=model_name,
+                            framework="pt",
+                            device=device,
+                            model_kwargs={"use_auth_token": None}  # Explicitly disable token
+                        )
+                        _current_model_name = model_name
+                        print(f"✅ Successfully loaded model: {model_name}")
+                        break
+                    except Exception as e:
+                        print(f"⚠️ Failed to load {model_name}: {str(e)}")
+                        continue
+                
+                # If all models fail, raise an exception
+                if _summarizer is None:
+                    raise RuntimeError("Failed to load any summarization model. Please check your internet connection and try again.")
 
     return _summarizer
-
 
 # ---------------- Helpers ---------------- #
 
 def users_collection():
     return get_db().collection("users")
 
-
 def resets_collection():
     return get_db().collection("password_resets")
 
-
 def summaries_collection():
     return get_db().collection("summaries")
-
 
 def find_user_by_email(email: str):
     email = email.strip().lower()
@@ -87,10 +105,8 @@ def find_user_by_email(email: str):
         return None, None
     return docs[0].id, docs[0].to_dict()
 
-
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
 
 def public_user(uid: str, data: dict) -> dict:
     return {
@@ -100,14 +116,14 @@ def public_user(uid: str, data: dict) -> dict:
         "created_at": str(data.get("created_at", "")),
     }
 
-
 # ---------------- Routes: info ---------------- #
 
 @app.route("/")
 def home():
     return jsonify({
         "message": "Welcome to the Text Summarizer API",
-        "model": MODEL_NAME,
+        "model": _current_model_name or MODEL_NAME,
+        "status": "loaded" if _summarizer else "loading",
         "endpoints": {
             "GET /": "API information",
             "GET /health": "Health check",
@@ -125,14 +141,13 @@ def home():
         },
     })
 
-
 @app.route("/health")
 def health():
     return jsonify({
-        "status": "ok",
+        "status": "ok" if _summarizer else "loading",
         "model_loaded": _summarizer is not None,
+        "model_name": _current_model_name or MODEL_NAME,
     })
-
 
 # ---------------- Routes: auth ---------------- #
 
@@ -168,7 +183,6 @@ def register():
         "user": {"id": uid, "email": email, "name": name},
     }), 201
 
-
 @app.route("/auth/login", methods=["POST"])
 def login():
     data = request.get_json(silent=True) or {}
@@ -185,7 +199,6 @@ def login():
     token = issue_token(uid, email)
     return jsonify({"token": token, "user": public_user(uid, user)})
 
-
 @app.route("/auth/me")
 @require_auth
 def me():
@@ -195,7 +208,6 @@ def me():
         return jsonify({"error": "User not found."}), 404
     return jsonify({"user": public_user(uid, doc.to_dict())})
 
-
 @app.route("/auth/forgot-password", methods=["POST"])
 def forgot_password():
     data = request.get_json(silent=True) or {}
@@ -204,8 +216,6 @@ def forgot_password():
     if not email:
         return jsonify({"error": "Email is required."}), 400
 
-    # Always return a generic success message so we don't leak which
-    # emails have accounts.
     generic_response = jsonify({
         "message": "If an account exists for that email, a reset link has been sent."
     })
@@ -232,7 +242,6 @@ def forgot_password():
         return jsonify({"error": "Failed to send reset email. Check SMTP configuration."}), 500
 
     return generic_response
-
 
 @app.route("/auth/reset-password", methods=["POST"])
 def reset_password():
@@ -262,7 +271,6 @@ def reset_password():
     reset_ref.update({"used": True})
 
     return jsonify({"message": "Password updated successfully. You can now log in."})
-
 
 # ---------------- Routes: summarize + history ---------------- #
 
@@ -299,9 +307,9 @@ def summarize():
         result = summarizer(text, max_length=max_len, min_length=min_len, do_sample=False)
         summary = result[0]["summary_text"]
 
-    except Exception:
+    except Exception as e:
         traceback.print_exc()
-        return jsonify({"error": "Failed to generate summary."}), 500
+        return jsonify({"error": f"Failed to generate summary: {str(e)}"}), 500
 
     summary_word_count = len(summary.split())
     response = {
@@ -309,6 +317,7 @@ def summarize():
         "input_word_count": word_count,
         "summary_word_count": summary_word_count,
         "saved_to_history": False,
+        "model_used": _current_model_name or MODEL_NAME,
     }
 
     # If the request carries a valid Bearer token, persist this result to
@@ -329,7 +338,6 @@ def summarize():
         response["history_id"] = entry_id
 
     return jsonify(response)
-
 
 @app.route("/history", methods=["GET"])
 @require_auth
@@ -354,7 +362,6 @@ def history():
         })
     return jsonify({"history": items})
 
-
 @app.route("/history/<entry_id>", methods=["DELETE"])
 @require_auth
 def delete_history_item(entry_id):
@@ -368,8 +375,11 @@ def delete_history_item(entry_id):
     ref.delete()
     return jsonify({"message": "Deleted."})
 
-
 # ---------------- Main ---------------- #
 
 if __name__ == "__main__":
+    print(f"🚀 Starting Flask app on port {PORT}")
+    print(f"📝 Primary model: {MODEL_NAME}")
+    print(f"🔄 Fallback models: {FALLBACK_MODELS}")
+    print("⏳ Loading model on first request...")
     app.run(host="0.0.0.0", port=PORT, debug=False)
