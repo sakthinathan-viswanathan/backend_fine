@@ -1,5 +1,6 @@
 Flask==3.0.3
 Flask-Cors==4.0.1
+numpy<2
 transformers==4.41.2
 torch>=2.2.0
 accelerate

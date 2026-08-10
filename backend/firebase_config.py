@@ -1,30 +1,86 @@
 """
 Firebase Admin initialization.
 
-Supports two ways of supplying credentials (checked in this order):
+Supports supplying credentials in two ways:
 
-1. FIREBASE_SERVICE_ACCOUNT_JSON - the full service account JSON as a
-   single-line string (handy for platforms like Render/Railway where you
-   paste secrets into an env var).
-2. FIREBASE_CREDENTIALS - alternative name for the JSON string
-3. FIREBASE_SERVICE_ACCOUNT_FILE - a path to a service-account .json file
-   on disk (handy for local development).
-4. FIREBASE_CREDENTIALS_PATH - alternative name for the file path
+1. Individual environment variables (preferred):
+   FIREBASE_TYPE
+   FIREBASE_PROJECT_ID
+   FIREBASE_PRIVATE_KEY_ID
+   FIREBASE_PRIVATE_KEY
+   FIREBASE_CLIENT_EMAIL
+   FIREBASE_CLIENT_ID
+   FIREBASE_AUTH_URI
+   FIREBASE_TOKEN_URI
+   FIREBASE_AUTH_PROVIDER_X509_CERT_URL
+   FIREBASE_CLIENT_X509_CERT_URL
+   FIREBASE_UNIVERSE_DOMAIN
 
-Get this file from:
+2. Legacy JSON string/file variables for compatibility:
+   FIREBASE_SERVICE_ACCOUNT_JSON / FIREBASE_CREDENTIALS
+   FIREBASE_SERVICE_ACCOUNT_FILE / FIREBASE_CREDENTIALS_PATH
+
+Get these values from:
 Firebase Console -> Project Settings -> Service Accounts -> Generate new
 private key.
 """
 
 import json
 import os
-import sys
+
+from dotenv import load_dotenv
 
 import firebase_admin
 from firebase_admin import credentials, firestore
 
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
 _app = None
 _db = None
+
+
+def _get_env_var(name):
+    """Read a trimmed environment variable."""
+    value = os.environ.get(name)
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
+
+
+def _build_service_account_dict():
+    """Build a Firebase service account dictionary from individual env vars."""
+    values = {
+        "type": _get_env_var("FIREBASE_TYPE") or "service_account",
+        "project_id": _get_env_var("FIREBASE_PROJECT_ID"),
+        "private_key_id": _get_env_var("FIREBASE_PRIVATE_KEY_ID"),
+        "private_key": _get_env_var("FIREBASE_PRIVATE_KEY"),
+        "client_email": _get_env_var("FIREBASE_CLIENT_EMAIL"),
+        "client_id": _get_env_var("FIREBASE_CLIENT_ID"),
+        "auth_uri": _get_env_var("FIREBASE_AUTH_URI"),
+        "token_uri": _get_env_var("FIREBASE_TOKEN_URI"),
+        "auth_provider_x509_cert_url": _get_env_var("FIREBASE_AUTH_PROVIDER_X509_CERT_URL"),
+        "client_x509_cert_url": _get_env_var("FIREBASE_CLIENT_X509_CERT_URL"),
+        "universe_domain": _get_env_var("FIREBASE_UNIVERSE_DOMAIN") or "googleapis.com",
+    }
+
+    required_keys = [
+        "project_id",
+        "private_key_id",
+        "private_key",
+        "client_email",
+        "client_id",
+        "auth_uri",
+        "token_uri",
+        "auth_provider_x509_cert_url",
+        "client_x509_cert_url",
+    ]
+
+    if all(values[key] for key in required_keys):
+        values["private_key"] = values["private_key"].replace("\\n", "\n")
+        return values
+
+    return None
 
 
 def init_firebase():
@@ -34,60 +90,65 @@ def init_firebase():
     if _app is not None:
         return _db
 
-    # Try multiple environment variable names for flexibility
-    raw_json = (
-        os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON") or 
-        os.environ.get("FIREBASE_CREDENTIALS")
-    )
-    
-    file_path = (
-        os.environ.get("FIREBASE_SERVICE_ACCOUNT_FILE") or 
-        os.environ.get("FIREBASE_CREDENTIALS_PATH") or 
-        "serviceAccountKey.json"
-    )
-
     cred = None
-    
-    # Method 1: JSON string from environment variable
-    if raw_json:
+    cred_dict = _build_service_account_dict()
+
+    if cred_dict:
         try:
-            # Remove any whitespace/newlines that might break parsing
-            raw_json = raw_json.strip()
-            cred_dict = json.loads(raw_json)
             cred = credentials.Certificate(cred_dict)
-            print("✅ Firebase initialized using JSON from environment variable")
-        except json.JSONDecodeError as e:
-            print(f"❌ Error parsing Firebase JSON: {e}")
-            print("Make sure the JSON is properly formatted as a single-line string")
-            print("Check that all keys and values use double quotes (\")\"")
-            raise
+            print("✅ Firebase initialized using individual environment values")
         except Exception as e:
-            print(f"❌ Error creating Firebase credentials from JSON: {e}")
-            raise
-    
-    # Method 2: File path
-    elif os.path.exists(file_path):
-        try:
-            cred = credentials.Certificate(file_path)
-            print(f"✅ Firebase initialized using file: {file_path}")
-        except Exception as e:
-            print(f"❌ Error loading Firebase credentials from {file_path}: {e}")
+            print(f"❌ Error creating Firebase credentials from environment values: {e}")
             raise
     else:
-        raise ValueError(
-            "❌ Firebase credentials not found!\n\n"
-            "Please set ONE of the following in your .env file:\n"
-            "1. FIREBASE_SERVICE_ACCOUNT_JSON - Paste the full service account JSON as a single line\n"
-            "2. FIREBASE_CREDENTIALS - Alternative name for the JSON string\n"
-            "3. FIREBASE_SERVICE_ACCOUNT_FILE - Path to the service account JSON file\n"
-            "4. FIREBASE_CREDENTIALS_PATH - Alternative name for the file path\n\n"
-            f"Checked file path: {file_path}\n\n"
-            "To get credentials:\n"
-            "1. Go to Firebase Console > Project Settings > Service Accounts\n"
-            "2. Click 'Generate New Private Key'\n"
-            "3. Download the JSON file\n"
-            "4. Either paste the content as a single line in .env or save the file"
+        raw_json = (
+            os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
+            or os.environ.get("FIREBASE_CREDENTIALS")
         )
+
+        file_path = (
+            os.environ.get("FIREBASE_SERVICE_ACCOUNT_FILE")
+            or os.environ.get("FIREBASE_CREDENTIALS_PATH")
+        )
+
+        if raw_json:
+            try:
+                raw_json = raw_json.strip()
+                cred_dict = json.loads(raw_json)
+                cred = credentials.Certificate(cred_dict)
+                print("✅ Firebase initialized using JSON from environment variable")
+            except json.JSONDecodeError as e:
+                print(f"❌ Error parsing Firebase JSON: {e}")
+                print("Make sure the JSON is properly formatted as a single-line string")
+                print("Check that all keys and values use double quotes (\")\"")
+                raise
+            except Exception as e:
+                print(f"❌ Error creating Firebase credentials from JSON: {e}")
+                raise
+        elif file_path and os.path.exists(file_path):
+            try:
+                cred = credentials.Certificate(file_path)
+                print(f"✅ Firebase initialized using file: {file_path}")
+            except Exception as e:
+                print(f"❌ Error loading Firebase credentials from {file_path}: {e}")
+                raise
+        else:
+            raise ValueError(
+                "❌ Firebase credentials not found!\n\n"
+                "Please set the individual FIREBASE_* values in your .env file.\n\n"
+                "Example:\n"
+                "FIREBASE_TYPE=service_account\n"
+                "FIREBASE_PROJECT_ID=your-project-id\n"
+                "FIREBASE_PRIVATE_KEY_ID=your-private-key-id\n"
+                "FIREBASE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\\n...\\n-----END PRIVATE KEY-----\\n\n"
+                "FIREBASE_CLIENT_EMAIL=firebase-adminsdk@your-project.iam.gserviceaccount.com\n"
+                "FIREBASE_CLIENT_ID=your-client-id\n"
+                "FIREBASE_AUTH_URI=https://accounts.google.com/o/oauth2/auth\n"
+                "FIREBASE_TOKEN_URI=https://oauth2.googleapis.com/token\n"
+                "FIREBASE_AUTH_PROVIDER_X509_CERT_URL=https://www.googleapis.com/oauth2/v1/certs\n"
+                "FIREBASE_CLIENT_X509_CERT_URL=https://www.googleapis.com/robot/v1/metadata/x509/your-service-account\n"
+                "FIREBASE_UNIVERSE_DOMAIN=googleapis.com"
+            )
 
     try:
         _app = firebase_admin.initialize_app(cred)
