@@ -9,4 +9,4 @@ safetensors==0.4.3
 gunicorn==22.0.0
 PyJWT==2.9.0
 python-dotenv==1.0.1
-firebase-admin==12.6.0
+firebase-admin==7.5.0
