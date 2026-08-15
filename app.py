@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import threading
 import time
 import traceback
@@ -83,10 +84,14 @@ HISTORY_PAGE_SIZE = int(
 
 # Frontend URLs allowed to access this backend. Always includes a sane
 # set of local-dev defaults, plus whatever FRONTEND_URL is set to, plus
-# any extra comma-separated origins from CORS_ORIGINS (e.g. a staging URL).
-# This was previously a hardcoded list that ignored FRONTEND_URL/CORS_ORIGINS
-# entirely, which is why deploying the frontend anywhere else caused CORS
-# errors even though the env vars looked correct.
+# any extra comma-separated origins from CORS_ORIGINS (e.g. a staging URL),
+# plus (by default) any *.vercel.app preview/production deployment so you
+# don't have to update env vars every time Vercel gives you a new URL.
+#
+# Root cause of the "No 'Access-Control-Allow-Origin' header" error: the
+# frontend was served from https://fine-reader-seven.vercel.app, which is
+# a different domain than the hardcoded default https://fine-reader.vercel.app
+# and was never added via FRONTEND_URL/CORS_ORIGINS on Render.
 _DEFAULT_ORIGINS = [
     "https://fine-reader.vercel.app",
     "http://localhost:5173",
@@ -104,11 +109,24 @@ ALLOWED_ORIGINS = sorted(set(
     _DEFAULT_ORIGINS + [FRONTEND_URL] + _extra_origins
 ))
 
+# Optional regex so any Vercel preview/production URL is allowed
+# automatically, without needing an env var update per deploy or every
+# time the project's Vercel URL/subdomain changes.
+# Set CORS_ORIGIN_REGEX="" (empty) to disable this.
+CORS_ORIGIN_REGEX = os.environ.get(
+    "CORS_ORIGIN_REGEX",
+    r"^https://[a-zA-Z0-9-]+\.vercel\.app$",
+)
+
+_cors_origins = list(ALLOWED_ORIGINS)
+if CORS_ORIGIN_REGEX:
+    _cors_origins.append(re.compile(CORS_ORIGIN_REGEX))
+
 CORS(
     app,
     resources={
         r"/*": {
-            "origins": ALLOWED_ORIGINS,
+            "origins": _cors_origins,
             "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             "allow_headers": [
                 "Content-Type",
@@ -1099,19 +1117,19 @@ def internal_error(error):
 if __name__ == "__main__":
 
     print(
-        f"🚀 Starting Flask app on port {PORT}"
+        f"Starting Flask app on port {PORT}"
     )
 
     print(
-        f"📝 Primary model: {MODEL_NAME}"
+        f"Primary model: {MODEL_NAME}"
     )
 
     print(
-        f"🔄 Fallback models: {FALLBACK_MODELS}"
+        f"Fallback models: {FALLBACK_MODELS}"
     )
 
     print(
-        "🌐 Allowed frontend:"
+        "Allowed frontend:"
     )
 
     for origin in ALLOWED_ORIGINS:
@@ -1121,7 +1139,7 @@ if __name__ == "__main__":
         )
 
     print(
-        "⏳ Model will load on first /summarize request..."
+        "Model will load on first /summarize request..."
     )
 
     app.run(
