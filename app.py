@@ -1,4 +1,3 @@
-```python
 import hashlib
 import os
 import threading
@@ -37,39 +36,10 @@ app = Flask(__name__)
 
 
 # ============================================================
-# CORS CONFIGURATION
-# ============================================================
-
-# Frontend URLs allowed to access this backend.
-ALLOWED_ORIGINS = [
-    "https://fine-reader.vercel.app",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
-
-CORS(
-    app,
-    resources={
-        r"/*": {
-            "origins": ALLOWED_ORIGINS,
-            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            "allow_headers": [
-                "Content-Type",
-                "Authorization",
-                "Accept",
-                "Origin",
-            ],
-            "supports_credentials": True,
-        }
-    },
-)
-
-
-# ============================================================
 # CONFIGURATION
 # ============================================================
+# NOTE: this block must come BEFORE the CORS setup below, since CORS
+# needs FRONTEND_URL / CORS_ORIGINS to already be defined.
 
 MODEL_NAME = os.environ.get(
     "SUMMARY_MODEL",
@@ -104,6 +74,51 @@ RESET_TOKEN_TTL_SECONDS = int(
 
 HISTORY_PAGE_SIZE = int(
     os.environ.get("HISTORY_PAGE_SIZE", 50)
+)
+
+
+# ============================================================
+# CORS CONFIGURATION
+# ============================================================
+
+# Frontend URLs allowed to access this backend. Always includes a sane
+# set of local-dev defaults, plus whatever FRONTEND_URL is set to, plus
+# any extra comma-separated origins from CORS_ORIGINS (e.g. a staging URL).
+# This was previously a hardcoded list that ignored FRONTEND_URL/CORS_ORIGINS
+# entirely, which is why deploying the frontend anywhere else caused CORS
+# errors even though the env vars looked correct.
+_DEFAULT_ORIGINS = [
+    "https://fine-reader.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
+
+_extra_origins = os.environ.get("CORS_ORIGINS", "")
+_extra_origins = [
+    o.strip() for o in _extra_origins.split(",") if o.strip()
+]
+
+ALLOWED_ORIGINS = sorted(set(
+    _DEFAULT_ORIGINS + [FRONTEND_URL] + _extra_origins
+))
+
+CORS(
+    app,
+    resources={
+        r"/*": {
+            "origins": ALLOWED_ORIGINS,
+            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            "allow_headers": [
+                "Content-Type",
+                "Authorization",
+                "Accept",
+                "Origin",
+            ],
+            "supports_credentials": True,
+        }
+    },
 )
 
 
@@ -1114,4 +1129,3 @@ if __name__ == "__main__":
         port=PORT,
         debug=False
     )
-```
