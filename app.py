@@ -39,8 +39,6 @@ app = Flask(__name__)
 # ============================================================
 # CONFIGURATION
 # ============================================================
-# NOTE: this block must come BEFORE the CORS setup below, since CORS
-# needs FRONTEND_URL / CORS_ORIGINS to already be defined.
 
 MODEL_NAME = os.environ.get(
     "SUMMARY_MODEL",
@@ -61,9 +59,14 @@ PORT = int(
     os.environ.get("PORT", 10000)
 )
 
+
+# ============================================================
+# FRONTEND URL
+# ============================================================
+
 FRONTEND_URL = os.environ.get(
     "FRONTEND_URL",
-    "https://fine-reader.vercel.app"
+    "https://finereader-summary.vercel.app"
 )
 
 RESET_TOKEN_TTL_SECONDS = int(
@@ -82,58 +85,99 @@ HISTORY_PAGE_SIZE = int(
 # CORS CONFIGURATION
 # ============================================================
 
-# Frontend URLs allowed to access this backend. Always includes a sane
-# set of local-dev defaults, plus whatever FRONTEND_URL is set to, plus
-# any extra comma-separated origins from CORS_ORIGINS (e.g. a staging URL),
-# plus (by default) any *.vercel.app preview/production deployment so you
-# don't have to update env vars every time Vercel gives you a new URL.
-#
-# Root cause of the "No 'Access-Control-Allow-Origin' header" error: the
-# frontend was served from https://fine-reader-seven.vercel.app, which is
-# a different domain than the hardcoded default https://fine-reader.vercel.app
-# and was never added via FRONTEND_URL/CORS_ORIGINS on Render.
+# Your deployed Vercel frontend
+DEFAULT_FRONTEND = "https://finereader-summary.vercel.app"
+
+# Other frontend URL that may have been used previously
+OLD_FRONTEND = "https://fine-reader.vercel.app"
+
+# Local development URLs
 _DEFAULT_ORIGINS = [
-    "https://fine-reader.vercel.app",
+    DEFAULT_FRONTEND,
+    OLD_FRONTEND,
+
     "http://localhost:5173",
     "http://127.0.0.1:5173",
+
     "http://localhost:3000",
     "http://127.0.0.1:3000",
 ]
 
-_extra_origins = os.environ.get("CORS_ORIGINS", "")
+
+# Additional origins can be supplied through Render
+# CORS_ORIGINS environment variable.
+#
+# Example:
+# CORS_ORIGINS=https://example.vercel.app,https://another.vercel.app
+
+_extra_origins = os.environ.get(
+    "CORS_ORIGINS",
+    ""
+)
+
 _extra_origins = [
-    o.strip() for o in _extra_origins.split(",") if o.strip()
+    origin.strip()
+    for origin in _extra_origins.split(",")
+    if origin.strip()
 ]
 
-ALLOWED_ORIGINS = sorted(set(
-    _DEFAULT_ORIGINS + [FRONTEND_URL] + _extra_origins
-))
 
-# Optional regex so any Vercel preview/production URL is allowed
-# automatically, without needing an env var update per deploy or every
-# time the project's Vercel URL/subdomain changes.
-# Set CORS_ORIGIN_REGEX="" (empty) to disable this.
+# Combine all origins
+ALLOWED_ORIGINS = sorted(
+    set(
+        _DEFAULT_ORIGINS
+        + [FRONTEND_URL]
+        + _extra_origins
+    )
+)
+
+
+# Automatically allow Vercel deployment URLs
+#
+# Example:
+# https://finereader-summary.vercel.app
+# https://finereader-summary-git-main.vercel.app
+#
 CORS_ORIGIN_REGEX = os.environ.get(
     "CORS_ORIGIN_REGEX",
     r"^https://[a-zA-Z0-9-]+\.vercel\.app$",
 )
 
+
 _cors_origins = list(ALLOWED_ORIGINS)
+
 if CORS_ORIGIN_REGEX:
-    _cors_origins.append(re.compile(CORS_ORIGIN_REGEX))
+    _cors_origins.append(
+        re.compile(CORS_ORIGIN_REGEX)
+    )
+
+
+# ============================================================
+# APPLY CORS
+# ============================================================
 
 CORS(
     app,
     resources={
         r"/*": {
             "origins": _cors_origins,
-            "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+
+            "methods": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE",
+                "OPTIONS",
+            ],
+
             "allow_headers": [
                 "Content-Type",
                 "Authorization",
                 "Accept",
                 "Origin",
             ],
+
             "supports_credentials": True,
         }
     },
@@ -295,22 +339,22 @@ def home():
 
     return jsonify({
 
-        "message": "Welcome to the Text Summarizer API",
+        "message":
+            "Welcome to the Text Summarizer API",
 
-        "model": (
+        "model":
             _current_model_name
-            or MODEL_NAME
-        ),
+            or MODEL_NAME,
 
-        "status": (
+        "status":
             "loaded"
             if _summarizer
-            else "loading"
-        ),
+            else "loading",
 
         "cors": {
             "enabled": True,
             "frontend": FRONTEND_URL,
+            "allowed_origins": ALLOWED_ORIGINS,
         },
 
         "endpoints": {
@@ -354,10 +398,13 @@ def home():
 
             "POST /summarize": {
                 "body": {
-                    "text": "Enter text to summarize"
+                    "text":
+                        "Enter text to summarize"
                 },
+
                 "note":
-                    "Saved to history automatically if logged in."
+                    "Saved to history automatically "
+                    "if logged in."
             },
 
             "GET /history":
@@ -374,11 +421,10 @@ def health():
 
     return jsonify({
 
-        "status": (
+        "status":
             "ok"
             if _summarizer
-            else "loading"
-        ),
+            else "loading",
 
         "model_loaded":
             _summarizer is not None,
@@ -389,6 +435,9 @@ def health():
 
         "cors_enabled":
             True,
+
+        "frontend":
+            FRONTEND_URL,
     })
 
 
@@ -451,9 +500,11 @@ def register():
 
     user_doc = {
 
-        "email": email,
+        "email":
+            email,
 
-        "name": name,
+        "name":
+            name,
 
         "password_hash":
             hash_password(password),
@@ -473,12 +524,18 @@ def register():
 
     return jsonify({
 
-        "token": token,
+        "token":
+            token,
 
         "user": {
-            "id": uid,
-            "email": email,
-            "name": name,
+            "id":
+                uid,
+
+            "email":
+                email,
+
+            "name":
+                name,
         },
 
     }), 201
@@ -543,7 +600,8 @@ def login():
 
     return jsonify({
 
-        "token": token,
+        "token":
+            token,
 
         "user":
             public_user(
@@ -637,9 +695,11 @@ def forgot_password():
         hash_token(raw_token)
     ).set({
 
-        "user_id": uid,
+        "user_id":
+            uid,
 
-        "email": email,
+        "email":
+            email,
 
         "created_at":
             SERVER_TIMESTAMP,
@@ -648,7 +708,8 @@ def forgot_password():
             time.time()
             + RESET_TOKEN_TTL_SECONDS,
 
-        "used": False,
+        "used":
+            False,
     })
 
     reset_link = (
@@ -765,7 +826,8 @@ def reset_password():
     )
 
     reset_ref.update({
-        "used": True
+        "used":
+            True
     })
 
     return jsonify({
@@ -782,21 +844,15 @@ def reset_password():
 
 @app.route(
     "/summarize",
-    methods=["POST", "OPTIONS"]
+    methods=["POST"]
 )
 def summarize():
-
-    # Handle browser CORS preflight request
-    if request.method == "OPTIONS":
-
-        return jsonify({
-            "status": "ok"
-        }), 200
 
     data = (
         request.get_json(
             silent=True
         )
+        or {}
     )
 
     if not data:
@@ -906,7 +962,11 @@ def summarize():
             or MODEL_NAME,
     }
 
-    # Save history when logged in
+
+    # ========================================================
+    # SAVE HISTORY WHEN LOGGED IN
+    # ========================================================
+
     user = get_current_user()
 
     if user:
@@ -1025,7 +1085,8 @@ def history():
         })
 
     return jsonify({
-        "history": items
+        "history":
+            items
     })
 
 
@@ -1079,8 +1140,10 @@ def delete_history_item(
 def not_found(error):
 
     return jsonify({
+
         "error":
             "Endpoint not found.",
+
         "path":
             request.path
     }), 404
@@ -1090,10 +1153,13 @@ def not_found(error):
 def method_not_allowed(error):
 
     return jsonify({
+
         "error":
             "Method not allowed.",
+
         "method":
             request.method,
+
         "path":
             request.path
     }), 405
@@ -1105,6 +1171,7 @@ def internal_error(error):
     traceback.print_exc()
 
     return jsonify({
+
         "error":
             "Internal server error."
     }), 500
@@ -1129,7 +1196,7 @@ if __name__ == "__main__":
     )
 
     print(
-        "Allowed frontend:"
+        "Allowed frontend origins:"
     )
 
     for origin in ALLOWED_ORIGINS:
@@ -1137,6 +1204,14 @@ if __name__ == "__main__":
         print(
             f"   - {origin}"
         )
+
+    print(
+        "Vercel CORS regex:"
+    )
+
+    print(
+        f"   - {CORS_ORIGIN_REGEX}"
+    )
 
     print(
         "Model will load on first /summarize request..."
