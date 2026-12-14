@@ -96,9 +96,9 @@ def init_firebase():
     if cred_dict:
         try:
             cred = credentials.Certificate(cred_dict)
-            print("✅ Firebase initialized using individual environment values")
+            print("Firebase initialized using individual environment values")
         except Exception as e:
-            print(f"❌ Error creating Firebase credentials from environment values: {e}")
+            print(f"Error creating Firebase credentials from environment values: {e}")
             raise
     else:
         raw_json = (
@@ -116,25 +116,25 @@ def init_firebase():
                 raw_json = raw_json.strip()
                 cred_dict = json.loads(raw_json)
                 cred = credentials.Certificate(cred_dict)
-                print("✅ Firebase initialized using JSON from environment variable")
+                print("Firebase initialized using JSON from environment variable")
             except json.JSONDecodeError as e:
-                print(f"❌ Error parsing Firebase JSON: {e}")
+                print(f"Error parsing Firebase JSON: {e}")
                 print("Make sure the JSON is properly formatted as a single-line string")
                 print("Check that all keys and values use double quotes (\")\"")
                 raise
             except Exception as e:
-                print(f"❌ Error creating Firebase credentials from JSON: {e}")
+                print(f"Error creating Firebase credentials from JSON: {e}")
                 raise
         elif file_path and os.path.exists(file_path):
             try:
                 cred = credentials.Certificate(file_path)
-                print(f"✅ Firebase initialized using file: {file_path}")
+                print(f"Firebase initialized using file: {file_path}")
             except Exception as e:
-                print(f"❌ Error loading Firebase credentials from {file_path}: {e}")
+                print(f"Error loading Firebase credentials from {file_path}: {e}")
                 raise
         else:
             raise ValueError(
-                "❌ Firebase credentials not found!\n\n"
+                "Firebase credentials not found!\n\n"
                 "Please set the individual FIREBASE_* values in your .env file.\n\n"
                 "Example:\n"
                 "FIREBASE_TYPE=service_account\n"
@@ -153,10 +153,10 @@ def init_firebase():
     try:
         _app = firebase_admin.initialize_app(cred)
         _db = firestore.client()
-        print("✅ Firebase Firestore client created successfully!")
+        print("Firebase Firestore client created successfully!")
         return _db
     except Exception as e:
-        print(f"❌ Error initializing Firebase app: {e}")
+        print(f"Error initializing Firebase app: {e}")
         raise
 
 
